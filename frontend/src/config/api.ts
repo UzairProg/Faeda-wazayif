@@ -184,5 +184,9 @@ export const API_CONFIG = {
       COMPANY_VERIFY: (id: string | number) => `/api/v1/admin/companies/${id}/verify`,
     },
     CONTACT: "/api/v1/contact",
+    AI: {
+      STATUS: "/api/v1/ai/status",
+      RUN: "/api/v1/ai/run",
+    },
   },
 }

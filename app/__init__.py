@@ -72,7 +72,8 @@ def create_app():
             CampaignContent
         )
         from services.market_insights import MarketInsight, CandidateMarketInsight
-        
+        from services.ai_usage import AIUsageLog
+
         # استيراد وتسجيل المسارات (Blueprints)
         from app.blueprints.core import core_bp
         from app.blueprints.customers import customer 
@@ -88,7 +89,8 @@ def create_app():
         from app.blueprints.campaigns_v1 import campaigns_v1_bp
         from app.blueprints.market_insights import market_insights_bp
         from app.blueprints.billing_v1 import billing_v1_bp
-        
+        from app.blueprints.ai_v1 import ai_v1_bp
+
         app.register_blueprint(core_bp)
         app.register_blueprint(customer)
         app.register_blueprint(company)
@@ -103,7 +105,8 @@ def create_app():
         app.register_blueprint(campaigns_v1_bp)
         app.register_blueprint(market_insights_bp)
         app.register_blueprint(billing_v1_bp)
-        
+        app.register_blueprint(ai_v1_bp)
+
         from services.team_offer import TeamOffer
         from services.auth_token import process_request_auth
         db.create_all()
