@@ -28,16 +28,6 @@ export function RoleGuard({ allowedRoles }: RoleGuardProps) {
       ? ("admin" as AllowedRole)
       : (userRole as AllowedRole)
 
-  // Auto-heal persona if user navigated to a dedicated portal
-  const currentPath = typeof window !== "undefined" ? window.location.pathname : ""
-  if (currentPath.startsWith("/company") && allowedRoles.includes("company") && userRole !== "company") {
-    login(
-      { id: "1", name: "Aramco Digital Solutions", email: "info@aramco-digital.com", role: "company" },
-      "demo-company-token"
-    )
-    return <Outlet />
-  }
-
   const hasAccess =
     userRole != null &&
     (allowedRoles.includes(userRole) ||

@@ -19,6 +19,11 @@ import { PublicLayout } from "./layouts/MainLayout"
 import { CandidateLayout } from "./features/candidate/layouts/CandidateLayout"
 import { CandidateDashboardPage } from "./features/candidate/pages/CandidateDashboardPage"
 import { CandidateMarketValuePage } from "./features/candidate/pages/CandidateMarketValuePage"
+import { CandidateResumeAnalyzerPage } from "./features/candidate/pages/CandidateResumeAnalyzerPage"
+import { CandidateInterviewPrepPage } from "./features/candidate/pages/CandidateInterviewPrepPage"
+import { CandidateSkillGapPage } from "./features/candidate/pages/CandidateSkillGapPage"
+import { CandidateCareerGuidancePage } from "./features/candidate/pages/CandidateCareerGuidancePage"
+import { CandidateSalaryEstimatorPage } from "./features/candidate/pages/CandidateSalaryEstimatorPage"
 import { CandidateProfilePage } from "./features/candidate/pages/CandidateProfilePage"
 import { CandidateJobsPage } from "./features/candidate/pages/CandidateJobsPage"
 import { CandidateJobDetailPage } from "./features/candidate/pages/CandidateJobDetailPage"
@@ -34,6 +39,8 @@ import { CompanyDashboardPage } from "./features/company/pages/CompanyDashboardP
 import { CompanyProfilePage } from "./features/company/pages/CompanyProfilePage"
 import { CompanyJobsPage } from "./features/company/pages/CompanyJobsPage"
 import { CompanyApplicationsPage } from "./features/company/pages/CompanyApplicationsPage"
+import { CompanyRecruitmentAssistantPage } from "./features/company/pages/CompanyRecruitmentAssistantPage"
+import { CompanyHiringInsightsPage } from "./features/company/pages/CompanyHiringInsightsPage"
 import { CompanyTalentPage } from "./features/company/pages/CompanyTalentPage"
 import { CompanyTeamsPage } from "./features/company/pages/CompanyTeamsPage"
 import { CompanyCampaignsPage } from "./features/company/pages/CompanyCampaignsPage"
@@ -149,6 +156,11 @@ function App() {
               <Route index element={<CandidateDashboardPage />} />
               <Route path="dashboard" element={<CandidateDashboardPage />} />
               <Route path="market-value" element={<CandidateMarketValuePage />} />
+              <Route path="resume-analyzer" element={<CandidateResumeAnalyzerPage />} />
+              <Route path="interview-prep" element={<CandidateInterviewPrepPage />} />
+              <Route path="skill-gap" element={<CandidateSkillGapPage />} />
+              <Route path="career-guidance" element={<CandidateCareerGuidancePage />} />
+              <Route path="salary-estimator" element={<CandidateSalaryEstimatorPage />} />
               <Route path="profile" element={<CandidateProfilePage />} />
               <Route path="cv" element={<CandidateProfilePage />} />
               <Route path="opportunities" element={<CandidateJobsPage />} />
@@ -180,6 +192,8 @@ function App() {
               <Route path="applications" element={<CompanyApplicationsPage />} />
               <Route path="campaigns" element={<CompanyCampaignsPage />} />
               <Route path="campaigns/:id" element={<CompanyCampaignDetailPage />} />
+              <Route path="recruitment-assistant" element={<CompanyRecruitmentAssistantPage />} />
+              <Route path="hiring-insights" element={<CompanyHiringInsightsPage />} />
               <Route path="talent" element={<CompanyTalentPage />} />
               <Route path="teams" element={<CompanyTeamsPage />} />
               <Route path="chat" element={<ChatPage />} />

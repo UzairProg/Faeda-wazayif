@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from "react"
-import { X, Loader2, Briefcase } from "lucide-react"
+import { X, Loader2, Briefcase, ShieldCheck } from "lucide-react"
+import { AiJobDescriptionAssistant } from "./AiJobDescriptionAssistant"
+import { AiJobImprover } from "./AiJobImprover"
 import type { CompanyJob, CreateJobPayload } from "../types/company.types"
 import { ModalPortal } from "@/shared/components/ui/ModalPortal"
 
@@ -35,6 +37,17 @@ export const JobModal: React.FC<JobModalProps> = ({
     salaryMax: undefined,
     status: "approved",
   })
+
+  // AI-assisted drafting: the employer must review and approve AI text before saving.
+  const [aiUsed, setAiUsed] = useState(false)
+  const [aiApproved, setAiApproved] = useState(false)
+  const [aiStatusNote, setAiStatusNote] = useState(false)
+
+  useEffect(() => {
+    setAiUsed(false)
+    setAiApproved(false)
+    setAiStatusNote(false)
+  }, [initialJob, isOpen])
 
   useEffect(() => {
     if (initialJob) {
@@ -74,8 +87,24 @@ export const JobModal: React.FC<JobModalProps> = ({
 
   if (!isOpen) return null
 
+  const applyAiDescription = (text: string) => {
+    setAiUsed(true)
+    setAiApproved(false) // every new AI version needs a fresh approval
+    setFormData((prev) => {
+      // A new vacancy drafted with AI is never published by default.
+      if (!initialJob && prev.status === "approved") {
+        setAiStatusNote(true)
+        return { ...prev, description: text, status: "draft" }
+      }
+      return { ...prev, description: text }
+    })
+  }
+
+  const needsApproval = aiUsed && !aiApproved
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (needsApproval) return // the employer must approve AI-generated text first
     await onSubmit(formData)
   }
 
@@ -217,17 +246,23 @@ export const JobModal: React.FC<JobModalProps> = ({
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 {isRtl ? "سنوات الخبرة المطلوبة" : "Years of Experience"}
               </label>
-              <select
+              {/* Free text with suggestions, so employers can enter e.g. "2 years". */}
+              <input
+                type="text"
+                list="job-experience-options"
                 value={formData.skillsYears}
+                maxLength={120}
                 onChange={(e) => setFormData({ ...formData, skillsYears: e.target.value })}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-800 bg-slate-900/80 text-white text-xs focus:border-emerald-500 focus:outline-none"
-              >
-                <option value="حديث تخرج">حديث تخرج (Fresh Graduate)</option>
-                <option value="1-3 سنوات">1-3 سنوات (Junior)</option>
-                <option value="3-5 سنوات">3-5 سنوات (Mid-Level)</option>
-                <option value="5-8 سنوات">5-8 سنوات (Senior)</option>
-                <option value="أكثر من 8 سنوات">أكثر من 8 سنوات (Expert / Lead)</option>
-              </select>
+                placeholder={isRtl ? "مثال: سنتان، 1-3 سنوات" : "e.g. 2 years, 1-3 years"}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-800 bg-slate-900/80 text-white text-xs placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+              />
+              <datalist id="job-experience-options">
+                <option value="حديث تخرج">Fresh Graduate</option>
+                <option value="1-3 سنوات">Junior</option>
+                <option value="3-5 سنوات">Mid-Level</option>
+                <option value="5-8 سنوات">Senior</option>
+                <option value="أكثر من 8 سنوات">Expert / Lead</option>
+              </datalist>
             </div>
 
             <div>
@@ -250,6 +285,25 @@ export const JobModal: React.FC<JobModalProps> = ({
             </div>
           </div>
 
+          {/* AI Job Description Generator (draft text only; never saves or publishes) */}
+          <AiJobDescriptionAssistant
+            isRtl={isRtl}
+            currentDescription={formData.description}
+            onApply={applyAiDescription}
+            inputs={{
+              title: formData.title,
+              location: formData.town,
+              experience: formData.skillsYears,
+              skills: formData.requiredSkills,
+              employmentType: formData.jobType,
+              workplace: formData.workplace,
+              education: formData.educationalQualification,
+              specialization: formData.specialization,
+              salaryMin: formData.salaryMin ?? null,
+              salaryMax: formData.salaryMax ?? null,
+            }}
+          />
+
           {/* Description */}
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
@@ -257,9 +311,13 @@ export const JobModal: React.FC<JobModalProps> = ({
             </label>
             <textarea
               required
-              rows={4}
+              dir="auto"
+              rows={aiUsed ? 14 : 4}
               value={formData.description}
-              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+              onChange={(e) => {
+                setFormData({ ...formData, description: e.target.value })
+                if (aiUsed) setAiApproved(false) // edits after approval need re-approval
+              }}
               placeholder={
                 isRtl
                   ? "اكتب تفاصيل الفرصة، المهام الرئيسية، بيئة العمل، وأي اشتراطات خاصة..."
@@ -268,6 +326,30 @@ export const JobModal: React.FC<JobModalProps> = ({
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-800 bg-slate-900/80 text-white text-xs placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
             />
           </div>
+
+          {/* Improve with AI: shows original vs suggestion; never overwrites without Accept */}
+          <AiJobImprover
+            isRtl={isRtl}
+            currentDescription={formData.description}
+            inputs={{
+              title: formData.title,
+              location: formData.town,
+              experience: formData.skillsYears,
+              skills: formData.requiredSkills,
+              employmentType: formData.jobType,
+              workplace: formData.workplace,
+              education: formData.educationalQualification,
+              specialization: formData.specialization,
+              salaryMin: formData.salaryMin ?? null,
+              salaryMax: formData.salaryMax ?? null,
+            }}
+            onAccept={(text) => {
+              // The employer explicitly accepted this text; it is NOT saved until they save the form.
+              setFormData((prev) => ({ ...prev, description: text }))
+              setAiApproved(false)
+              setAiUsed(false)
+            }}
+          />
 
           {/* Required Skills (Comma-separated) */}
           <div>
@@ -340,6 +422,33 @@ export const JobModal: React.FC<JobModalProps> = ({
             </select>
           </div>
 
+          {aiStatusNote && formData.status === "draft" && (
+            <p className="text-[11px] text-violet-200">
+              {isRtl
+                ? "تم ضبط الحالة على مسودة لأن الوصف أُنشئ بالذكاء الاصطناعي. غيّرها إلى منشورة فقط عندما تكون جاهزاً."
+                : "Status was set to Draft because the description was AI-generated. Change it to Published only when you are ready."}
+            </p>
+          )}
+
+          {/* Employer approval of AI-generated text (required before saving or publishing) */}
+          {aiUsed && (
+            <label className="flex items-start gap-2.5 rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={aiApproved}
+                onChange={(e) => setAiApproved(e.target.checked)}
+                className="mt-0.5 accent-violet-500"
+                data-testid="ai-jd-approval"
+              />
+              <span className="text-[11px] text-slate-200 leading-relaxed">
+                <ShieldCheck className="inline w-3.5 h-3.5 me-1 text-violet-300" />
+                {isRtl
+                  ? "راجعتُ الوصف الوظيفي المُنشأ بالذكاء الاصطناعي وعدّلته عند الحاجة، وأوافق على حفظه."
+                  : "I have reviewed the AI-generated job description, edited it where needed, and approve saving it."}
+              </span>
+            </label>
+          )}
+
           {/* Actions */}
           <div className="mt-6 flex items-center justify-end gap-3 pt-4 border-t border-slate-800">
             <button
@@ -353,7 +462,8 @@ export const JobModal: React.FC<JobModalProps> = ({
 
             <button
               type="submit"
-              disabled={isLoading}
+              disabled={isLoading || needsApproval}
+              title={needsApproval ? (isRtl ? "يرجى الموافقة على الوصف المُنشأ أولاً" : "Approve the AI-generated description first") : undefined}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-lg shadow-emerald-950/40 transition-all disabled:opacity-50"
             >
               {isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -362,9 +472,13 @@ export const JobModal: React.FC<JobModalProps> = ({
                   ? isRtl
                     ? "حفظ التعديلات"
                     : "Save Changes"
+                  : formData.status === "approved"
+                  ? isRtl
+                    ? "نشر الوظيفة الآن"
+                    : "Publish Job"
                   : isRtl
-                  ? "نشر الوظيفة الآن"
-                  : "Publish Job"}
+                  ? "حفظ الوظيفة"
+                  : "Save Job"}
               </span>
             </button>
           </div>

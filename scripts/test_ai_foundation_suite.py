@@ -104,9 +104,10 @@ class FakeAnthropic:
 # ----------------------------------------------------------------- config
 class TestConfig(unittest.TestCase):
     def test_defaults_and_clamping(self):
-        cfg = load_ai_config({})
+        cfg = load_ai_config({"AI_PROVIDER": "anthropic"})
         self.assertEqual(cfg.model, "claude-opus-5-5")
         self.assertFalse(cfg.configured)
+        self.assertEqual(load_ai_config({}).provider, "ollama")  # self-hosted model is the default
         self.assertTrue(cfg.enabled)
         cfg = load_ai_config({"AI_MAX_OUTPUT_TOKENS": "999999", "ANTHROPIC_TIMEOUT_SECONDS": "abc",
                               "AI_USER_LIMIT_PER_MINUTE": "-5", "ANTHROPIC_EFFORT": "bogus"})
@@ -116,8 +117,8 @@ class TestConfig(unittest.TestCase):
         self.assertIsNone(cfg.effort)
 
     def test_placeholder_key_is_not_configured_and_key_hidden_in_repr(self):
-        self.assertFalse(load_ai_config({"ANTHROPIC_API_KEY": "your_anthropic_api_key_here"}).configured)
-        cfg = load_ai_config({"ANTHROPIC_API_KEY": SECRET})
+        self.assertFalse(load_ai_config({"AI_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "your_anthropic_api_key_here"}).configured)
+        cfg = load_ai_config({"AI_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": SECRET})
         self.assertTrue(cfg.configured)
         self.assertNotIn(SECRET, repr(cfg))
 
@@ -415,7 +416,7 @@ class TestGateway(unittest.TestCase):
         fake = self.install(text_response())
         c = self.client_as("candidate")
         self.assertEqual(c.post("/api/v1/ai/run", data="not json", content_type="text/plain").status_code, 400)
-        for message in ("", "   ", None, 123, ["x"], "x" * 4001):
+        for message in ("", "   ", None, 123, ["x"], "x" * (load_ai_config().max_message_chars + 1)):
             self.assertEqual(self.post(c, message=message).status_code, 400, repr(message)[:20])
         for history in ("str", [{"role": "system", "content": "x"}], [{"role": "user", "content": 5}], ["x"]):
             self.assertEqual(self.post(c, history=history).status_code, 400, repr(history))

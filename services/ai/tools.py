@@ -32,7 +32,8 @@ class AIActor:
     """The authenticated caller, derived server-side from the session/token."""
     role: str            # candidate | company | university | admin
     user_id: int
-    language: str = "en"
+    language: str = "en"          # interface language (ar | en | hi)
+    reply_language: str = "auto"  # the user's switcher choice: auto | ar | en
 
 
 class ToolInputError(ValueError):

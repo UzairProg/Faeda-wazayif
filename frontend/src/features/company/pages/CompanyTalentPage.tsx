@@ -4,6 +4,8 @@ import { useCompanyTalent } from "../hooks/useCompanyTalent"
 import { companyService } from "../services/company.service"
 import { TalentCard } from "../components/TalentCard"
 import { EmployerCandidateModal } from "../components/EmployerCandidateModal"
+import { AiCandidateRecommendations } from "../components/AiCandidateRecommendations"
+import { AiSmartSearch } from "@/features/ai/components/AiSmartSearch"
 import type { CompanyTalentDetail } from "../types/company.types"
 import {
   Search,
@@ -36,6 +38,19 @@ export function CompanyTalentPage() {
     }
   }
 
+  // Opens a recommended candidate's full profile through the existing access-checked endpoint.
+  // Resolves false (and opens nothing) when the server does not permit it (private / suspended / unknown).
+  const handleViewRecommended = async (candidateId: number): Promise<boolean> => {
+    try {
+      const detail = await companyService.getTalentDetail(candidateId)
+      if (!detail) return false
+      setSelectedTalent(detail)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   return (
     <div className="space-y-8" dir={isRTL ? "rtl" : "ltr"}>
       {/* ── Header ──────────────────────────────────────────────────── */}
@@ -52,6 +67,12 @@ export function CompanyTalentPage() {
           </p>
         </div>
       </div>
+
+      {/* ── Natural-language smart search over the candidates this company may see ── */}
+      <AiSmartSearch target="candidates" isRtl={isRTL} onViewTalent={handleViewTalent} />
+
+      {/* ── AI Candidate Recommendations (per vacancy; the employer decides) ── */}
+      <AiCandidateRecommendations isRtl={isRTL} onViewProfile={handleViewRecommended} />
 
       {/* ── Search & Filter Bar ──────────────────────────────────────── */}
       <div className="rounded-3xl border border-slate-800 bg-[#090e1a] p-5 shadow-xl space-y-4">

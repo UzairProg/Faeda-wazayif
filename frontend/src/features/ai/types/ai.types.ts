@@ -4,6 +4,8 @@
  */
 
 export type AiLanguage = "ar" | "en" | "hi"
+/** Which language the AI must answer in: follow the user's message ("auto") or force one. */
+export type AiReplyLanguage = "auto" | "ar" | "en"
 
 export interface AiHistoryMessage {
   role: "user" | "assistant"
@@ -32,6 +34,7 @@ export interface AiRunRequest {
   message: string
   history?: AiHistoryMessage[]
   language?: AiLanguage
+  replyLanguage?: AiReplyLanguage
 }
 
 export interface AiRunResponse {
@@ -39,6 +42,8 @@ export interface AiRunResponse {
   reply: string
   truncated: boolean
   usage: { input_tokens: number; output_tokens: number }
+  /** Structured payload for the UI (for example job recommendation cards); validated by the consumer. */
+  data?: unknown
 }
 
 /** Machine codes returned by the backend (see services/ai/errors.py). */

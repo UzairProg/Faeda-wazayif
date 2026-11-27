@@ -2,6 +2,7 @@ import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { authService } from "@/features/auth/services/auth.service"
 import type { AuthUser } from "@/features/auth/types/auth.types"
+import { COOKIE_SESSION_TOKEN, isGenuineSessionToken } from "@/lib/auth-token"
 
 interface AuthStore {
   user: AuthUser | null
@@ -13,97 +14,83 @@ interface AuthStore {
   checkSession: () => Promise<void>
 }
 
-function getInitialDemoUser(): { user: AuthUser; token: string } {
-  if (typeof window !== "undefined") {
-    const p = window.location.pathname
-    if (p.startsWith("/company")) {
-      return {
-        user: { id: "1", name: "Aramco Digital Solutions", email: "info@aramco-digital.com", role: "company" },
-        token: "demo-company-token",
-      }
-    }
-    if (p.startsWith("/candidate")) {
-      return {
-        user: { id: "1", name: "عمر المنصور", email: "omar.mansoor@example.com", role: "candidate" },
-        token: "demo-candidate-token",
-      }
-    }
-    if (p.startsWith("/admin")) {
-      return {
-        user: { id: "1", name: "مدير النظام (Admin)", email: "admin@faeda.jobs", role: "admin" },
-        token: "demo-admin-token",
-      }
-    }
-  }
-  return {
-    user: { id: "1", name: "Aramco Digital Solutions", email: "info@aramco-digital.com", role: "company" },
-    token: "demo-company-token",
-  }
-}
+type PersistedAuth = Pick<AuthStore, "user" | "token">
 
+const SIGNED_OUT = { user: null, token: null, isAuthenticated: false } as const
+
+/**
+ * The store starts SIGNED OUT. A session only exists after a genuine login or after the
+ * backend confirms one (checkSession). Demo / offline placeholder tokens are never a
+ * session: they are refused by login() and purged from persisted storage on load.
+ */
 export const useAuthStore = create<AuthStore>()(
   persist(
-    (set) => {
-      const initial = getInitialDemoUser()
-      return {
-        user: initial.user,
-        token: initial.token,
-        isAuthenticated: true,
-        isCheckingSession: false,
+    (set, get) => ({
+      user: null,
+      token: null,
+      isAuthenticated: false,
+      // True until the first checkSession() (run from App on mount) completes, so guarded
+      // pages show the loader instead of bouncing a returning user to the login page.
+      isCheckingSession: true,
 
-      login: (user, token) => set({ user, token, isAuthenticated: true, isCheckingSession: false }),
+      login: (user, token) => {
+        if (!isGenuineSessionToken(token)) {
+          console.warn("[auth] Ignored a demo/offline token: it is not a genuine FAEDA session.")
+          return
+        }
+        set({ user, token, isAuthenticated: true, isCheckingSession: false })
+      },
 
       logout: async () => {
         await authService.logout()
-        set({ user: null, token: null, isAuthenticated: false, isCheckingSession: false })
+        // Remove this browser session's AI chat transcripts (they belong to the signed-in account).
+        try {
+          Object.keys(sessionStorage)
+            .filter((k) => k.startsWith("faeda-ai-chat:"))
+            .forEach((k) => sessionStorage.removeItem(k))
+        } catch {
+          // Storage unavailable: nothing to clear.
+        }
+        set({ ...SIGNED_OUT, isCheckingSession: false })
       },
 
       checkSession: async () => {
-        // Dev URL role switch or path-based auto-role support
-        if (typeof window !== "undefined") {
-          const params = new URLSearchParams(window.location.search)
-          const forcedRole = params.get("role")
-          if (forcedRole && ["candidate", "company", "university", "admin"].includes(forcedRole)) {
-            const roleUsers: Record<string, AuthUser> = {
-              candidate: { id: "1", name: "عمر المنصور", email: "omar.mansoor@example.com", role: "candidate" },
-              company: { id: "1", name: "Aramco Digital Solutions", email: "info@aramco-digital.com", role: "company" },
-              university: { id: "1", name: "جامعة الملك فيصل", email: "careers@kfu.edu.sa", role: "university" },
-              admin: { id: "1", name: "مدير النظام (Admin)", email: "admin@faeda.jobs", role: "admin" },
-            }
-            set({ user: roleUsers[forcedRole], token: `demo-${forcedRole}-token`, isAuthenticated: true, isCheckingSession: false })
-            return
-          }
-
-          const path = window.location.pathname
-          if (path.startsWith("/company")) {
-            set({
-              user: { id: "1", name: "Aramco Digital Solutions", email: "info@aramco-digital.com", role: "company" },
-              token: "demo-company-token",
-              isAuthenticated: true,
-              isCheckingSession: false
-            })
-            return
-          }
-        }
-
         set({ isCheckingSession: true })
         try {
-          const restoredUser = await authService.checkSession()
-          if (restoredUser) {
-            set({ user: restoredUser, token: "cookie-session-active", isAuthenticated: true })
+          const restored = await authService.restoreSession(get().token ?? undefined)
+          if (restored) {
+            set({
+              user: restored.user,
+              // Prefer the fresh signed token from the backend; keep a still-genuine stored one.
+              token: restored.token ?? (isGenuineSessionToken(get().token) ? get().token : COOKIE_SESSION_TOKEN),
+              isAuthenticated: true,
+            })
           } else {
-            set({ user: null, token: null, isAuthenticated: false })
+            // The backend explicitly said "not authenticated" (signed out / expired).
+            set({ ...SIGNED_OUT })
           }
         } catch {
-          set({ user: null, token: null, isAuthenticated: false })
+          // Backend unreachable or erroring: the session state is UNKNOWN, not invalid.
+          // Keep a genuine persisted session instead of logging the user out on a refresh.
+          const { user, token } = get()
+          set(user && isGenuineSessionToken(token) ? { isAuthenticated: true } : { ...SIGNED_OUT })
         } finally {
           set({ isCheckingSession: false })
         }
       },
-    }
-  },
-  {
+    }),
+    {
       name: "auth-storage",
+      // Persist only the identity; flags are derived on load.
+      partialize: (state): PersistedAuth => ({ user: state.user, token: state.token }),
+      // Drop persisted demo/offline sessions (including those saved by older builds).
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<PersistedAuth>
+        if (saved.user && isGenuineSessionToken(saved.token)) {
+          return { ...current, user: saved.user, token: saved.token, isAuthenticated: true }
+        }
+        return { ...current, ...SIGNED_OUT }
+      },
     }
   )
 )

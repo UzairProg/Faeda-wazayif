@@ -7,6 +7,7 @@
  */
 import axios from "axios"
 import { API_CONFIG } from "@/config/api"
+import { isBearerToken } from "@/lib/auth-token"
 
 export const apiClient = axios.create({
   baseURL: API_CONFIG.BASE_URL,
@@ -26,7 +27,8 @@ apiClient.interceptors.request.use((config) => {
       if (role && !config.headers["X-Persona-Role"]) {
         config.headers["X-Persona-Role"] = role
       }
-      if (token && token !== "cookie-session-active" && !config.headers.Authorization) {
+      // Only genuine signed tokens are ever sent; demo/offline placeholders never are.
+      if (isBearerToken(token) && !config.headers.Authorization) {
         config.headers.Authorization = `Bearer ${token}`
       }
     }

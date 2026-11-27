@@ -2,7 +2,7 @@
 AI orchestrator: the single entry point every AI feature goes through.
 
     request -> kill switch -> feature lookup -> role check -> input validation
-            -> configured? -> per-user rate limit -> Claude (+ tool loop) -> usage log
+            -> configured? -> per-user rate limit -> model provider (+ tool loop) -> usage log
 
 Future features are added by registering an `AIFeature` (see features.py); they get
 auth, role checks, validation, rate limiting, error mapping and logging for free.
@@ -20,6 +20,7 @@ from services.ai.errors import (
     AIDisabledError, AIError, AIFeatureNotFound, AINotConfiguredError, AIPermissionDenied,
     AIRateLimitExceeded, AIRefusalError, AIToolLoopError, AIValidationError,
 )
+from services.ai.privacy import redact_text, to_plain_text
 from services.ai.tools import AIActor, ToolRegistry
 
 logger = logging.getLogger("faeda.ai.orchestrator")
@@ -36,9 +37,32 @@ class AIFeature:
     allowed_roles: FrozenSet[str]
     tool_names: Tuple[str, ...] = ()
     max_output_tokens: Optional[int] = None
+    # Mask e-mail addresses / phone numbers in user-typed text before it reaches the model.
+    redact_pii: bool = False
+    # The UI shows raw text: strip markdown the model may still emit (open models often do).
+    plain_text: bool = False
+    # When True, system_prompt is called as system_prompt(actor, latest_user_message) so the
+    # prompt can use the current request (reply language, live data for a search, ...).
+    message_aware: bool = False
+    # Optional deterministic step on the final text: postprocess(actor, latest_user_message, text) -> text.
+    postprocess: Optional[Callable[[AIActor, Optional[str], str], str]] = None
+    # Optional deterministic answer: direct_answer(actor, latest_user_message) -> text or None. When it
+    # returns text, the model is not called (used for requests the server can answer exactly, such as
+    # a job search). Returning None lets the model answer as usual.
+    direct_answer: Optional[Callable[[AIActor, Optional[str]], Union[str, "DirectAnswer", None]]] = None
 
-    def build_system(self, actor: AIActor) -> str:
-        return self.system_prompt(actor) if callable(self.system_prompt) else self.system_prompt
+    def build_system(self, actor: AIActor, message: Optional[str] = None) -> str:
+        if not callable(self.system_prompt):
+            return self.system_prompt
+        return self.system_prompt(actor, message) if self.message_aware else self.system_prompt(actor)
+
+
+@dataclass
+class DirectAnswer:
+    """A server-written answer: `text` goes into the conversation, `data` is structured UI data (cards)."""
+    text: str
+    data: Optional[dict] = None
+    model: str = "faeda-direct"
 
 
 @dataclass
@@ -49,6 +73,7 @@ class AIResponse:
     model: str
     usage: ClaudeUsage
     tool_calls: List[str] = field(default_factory=list)
+    data: Optional[dict] = None  # structured payload for the UI (for example recommendation cards)
 
 
 class AIOrchestrator:
@@ -59,12 +84,18 @@ class AIOrchestrator:
         config_provider: Callable[[], AIConfig] = load_ai_config,
         kill_switch: Optional[Callable[[], bool]] = None,
     ):
+        # `claude` is historical: any provider with is_configured/complete() works
+        # (OllamaModelService or ClaudeService). `provider` is the neutral name.
         self.claude = claude
         self.tools = tools
         self._config_provider = config_provider
         # Returns True when AI is switched on (admin setting). Defaults to "on".
         self._kill_switch = kill_switch
         self._features: Dict[str, AIFeature] = {}
+
+    @property
+    def provider(self):
+        return self.claude
 
     # ------------------------------------------------------------ registration
     def register_feature(self, feature: AIFeature) -> None:
@@ -102,7 +133,7 @@ class AIOrchestrator:
             raise AIPermissionDenied()
 
         try:
-            messages = self._build_messages(cfg, message, history)
+            messages = self._build_messages(cfg, message, history, feature.redact_pii)
         except AIValidationError as exc:
             usage_store.log_rejected(actor.role, actor.user_id, feature.name, "invalid", exc.code)
             raise
@@ -153,7 +184,22 @@ class AIOrchestrator:
         self, cfg: AIConfig, feature: AIFeature, actor: AIActor,
         messages: list, total: ClaudeUsage, state: dict,
     ) -> AIResponse:
-        system = feature.build_system(actor)
+        latest = messages[-1]["content"] if messages and isinstance(messages[-1].get("content"), str) else None
+        if feature.direct_answer is not None:
+            try:
+                direct = feature.direct_answer(actor, latest)
+            except Exception:  # noqa: BLE001 - fall back to the model rather than fail the request
+                logger.exception("direct_answer failed feature=%s", feature.name)
+                direct = None
+            if direct:
+                if isinstance(direct, str):
+                    direct = DirectAnswer(text=direct, model="faeda-job-search")
+                state["model"] = direct.model
+                return AIResponse(
+                    feature=feature.name, text=direct.text, truncated=False,
+                    model=direct.model, usage=total, tool_calls=[], data=direct.data,
+                )
+        system = feature.build_system(actor, latest)
         tool_defs = self.tools.to_anthropic_tools(actor.role, feature.tool_names)
         max_tokens = feature.max_output_tokens or cfg.max_output_tokens
 
@@ -179,8 +225,14 @@ class AIOrchestrator:
                 messages.append({"role": "user", "content": tool_results})
                 continue
 
+            text = to_plain_text(result.text) if feature.plain_text else result.text
+            if feature.postprocess is not None:
+                try:
+                    text = feature.postprocess(actor, latest, text)
+                except Exception:  # noqa: BLE001 - a post-processing problem must never lose the answer
+                    logger.exception("Postprocess failed feature=%s", feature.name)
             return AIResponse(
-                feature=feature.name, text=result.text,
+                feature=feature.name, text=text,
                 truncated=result.stop_reason == "max_tokens",
                 model=result.model, usage=total, tool_calls=list(state["tool_calls"]),
             )
@@ -190,12 +242,14 @@ class AIOrchestrator:
     def _clean(text: str) -> str:
         return _CONTROL_CHARS.sub("", text).strip()
 
-    def _build_messages(self, cfg: AIConfig, message: Any, history: Any) -> list:
+    def _build_messages(self, cfg: AIConfig, message: Any, history: Any, redact: bool = False) -> list:
         if not isinstance(message, str) or not self._clean(message):
             raise AIValidationError("A non-empty text message is required.")
         text = self._clean(message)
         if len(text) > cfg.max_message_chars:
             raise AIValidationError(f"Message is too long (max {cfg.max_message_chars} characters).")
+        if redact:
+            text = redact_text(text)
 
         turns: list = []
         if history is not None:
@@ -211,7 +265,7 @@ class AIOrchestrator:
                 content = self._clean(item["content"])
                 if not content or len(content) > cfg.max_message_chars:
                     raise AIValidationError("Invalid history entry.")
-                turns.append({"role": item["role"], "content": content})
+                turns.append({"role": item["role"], "content": redact_text(content) if redact else content})
             while turns and turns[0]["role"] != "user":  # conversations must start with the user
                 turns.pop(0)
         turns.append({"role": "user", "content": text})

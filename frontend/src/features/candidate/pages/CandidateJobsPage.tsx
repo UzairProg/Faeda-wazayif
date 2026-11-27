@@ -8,6 +8,7 @@ import { useCandidateJobs } from "../hooks/useCandidateJobs"
 import { CandidateJobCard } from "../components/jobs/CandidateJobCard"
 import { CandidateJobFilters } from "../components/jobs/CandidateJobFilters"
 import { ApplyModal } from "../components/jobs/ApplyModal"
+import { AiSmartSearch } from "@/features/ai/components/AiSmartSearch"
 import type { CandidateJobItem, CandidateJobsFilterParams } from "../types/candidate.types"
 import { Briefcase, Sparkles, RefreshCw, ChevronRight, ChevronLeft } from "lucide-react"
 
@@ -63,6 +64,9 @@ export function CandidateJobsPage() {
           </div>
         </div>
       </div>
+
+      {/* Natural-language smart search (results use the same job cards) */}
+      <AiSmartSearch target="jobs" isRtl={isRTL} onApplyClick={(j) => setSelectedJobForApply(j)} />
 
       {/* Filter and Search Panel */}
       <CandidateJobFilters

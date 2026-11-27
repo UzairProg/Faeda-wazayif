@@ -6,6 +6,8 @@
  */
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { chatService } from "../services/chat.service"
+import { useAuthStore } from "@/store/auth.store"
+import { isGenuineSessionToken, pollIntervalUnlessUnauthorized, retryUnlessUnauthorized } from "@/lib/auth-token"
 import type {
   CreateConversationPayload,
   SendMessagePayload,
@@ -51,10 +53,22 @@ export function useConversation(convId: string | number | null | undefined) {
  * Hook to query aggregated global unread messages count for navbar/sidebar badges.
  */
 export function useUnreadCount() {
+  const user = useAuthStore((state) => state.user)
+  const token = useAuthStore((state) => state.token)
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
+  const isCheckingSession = useAuthStore((state) => state.isCheckingSession)
+  // Only poll for a genuinely signed-in user (never for signed-out or demo sessions).
+  const enabled = isAuthenticated && !isCheckingSession && !!user && isGenuineSessionToken(token)
+
   return useQuery({
-    queryKey: CHAT_QUERY_KEYS.unreadCount,
+    // Prefix-compatible with CHAT_QUERY_KEYS.unreadCount (invalidateQueries still matches);
+    // the identity suffix gives a fresh query after sign-in/sign-out instead of a stuck error.
+    queryKey: [...CHAT_QUERY_KEYS.unreadCount, user?.role ?? "anonymous", user?.id ?? "none"],
     queryFn: () => chatService.getUnreadCount(),
-    refetchInterval: 10000, // Poll every 10s
+    enabled,
+    // Poll every 10s, but stop for good after a 401/403 and never retry unauthorized requests.
+    refetchInterval: (query) => pollIntervalUnlessUnauthorized(query.state.error, 10000),
+    retry: retryUnlessUnauthorized,
     staleTime: 5000,
   })
 }

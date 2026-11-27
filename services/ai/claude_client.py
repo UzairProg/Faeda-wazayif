@@ -79,13 +79,13 @@ class ClaudeService:
 
     @property
     def is_configured(self) -> bool:
-        return self._client is not None or self.config.configured
+        return self._client is not None or bool(self.config.api_key)
 
     def _get_client(self) -> Any:
         if self._client is not None:
             return self._client
         cfg = self.config
-        if not cfg.configured:
+        if not cfg.api_key:
             raise AINotConfiguredError()
         import anthropic  # imported lazily so the app boots without the SDK/key
 

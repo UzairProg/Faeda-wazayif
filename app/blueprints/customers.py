@@ -215,7 +215,7 @@ def login():
         return redirect('/')
 
     # Company login check
-    if query2 is not None and query2.login_password == password:
+    if query2 is not None and _password_matches(query2.login_password, password):
         if query2.status == 'suspended':
             session['suspended_email'] = query2.company_email
             session['suspension_reason'] = query2.suspension_reason or 'مخالفة سياسات المنصة'
@@ -325,6 +325,80 @@ def generate_unique_user_id():
             existing_user_ids.add(new_user_id)
             return new_user_id
 
+def _password_matches(stored, candidate_password):
+    """Accept werkzeug-hashed passwords (company portal sign-ups) and legacy plain values."""
+    if not stored or candidate_password is None:
+        return False
+    if isinstance(stored, str) and stored.startswith(("pbkdf2:", "scrypt:")):
+        from werkzeug.security import check_password_hash
+        try:
+            return check_password_hash(stored, candidate_password)
+        except Exception:
+            return False
+    return stored == candidate_password
+
+
+def _register_json():
+    """JSON registration for candidates and companies used by the React frontend.
+
+    Creates the account only; the client then signs in through /login to obtain a genuine
+    session and signed token. Errors are explicit JSON so the client never mistakes a
+    failure for success.
+    """
+    data = request.get_json(silent=True) or {}
+    first = str(data.get('fName') or '').strip()
+    last = str(data.get('lName') or '').strip()
+    full_name = f"{first} {last}".strip()
+    email = str(data.get('email') or '').strip()
+    mobile = str(data.get('phoneNumber') or '').strip()
+    password = data.get('password') or ''
+    role = str(data.get('userrole') or '').strip().lower()
+    role = 'company' if role == 'company' else ('candidate' if role in ('customers', 'candidate') else '')
+
+    if not all([full_name, email, password, role]) or (role == 'candidate' and not mobile):
+        return jsonify({"success": False, "message": "يجب ملئ جميع الحقول"}), 400
+    if '@' not in email or len(email) > 120:
+        return jsonify({"success": False, "message": "البريد الإلكتروني غير صالح"}), 400
+    if len(password) < 8 or not re.search(r'[!@#$&*]', password):
+        return jsonify({"success": False, "message": "يجب أن تتكون كلمة المرور من 8 أحرف على الأقل وتحتوي على رمز خاص من (!@#$&*)"}), 400
+
+    lowered = email.lower()
+    taken = (
+        Customers.query.filter(db.func.lower(Customers.email) == lowered).first()  # noqa: F405
+        or Company.query.filter(db.func.lower(Company.company_email) == lowered).first()  # noqa: F405
+        or University.query.filter(db.func.lower(University.email) == lowered).first()
+    )
+    if taken:
+        return jsonify({"success": False, "message": "يوجد حساب مسجل بهذا البريد الإلكتروني بالفعل."}), 409
+
+    try:
+        if role == 'company':
+            from werkzeug.security import generate_password_hash
+            account = Company(  # noqa: F405
+                company_english_name=full_name,
+                company_email=email,
+                login_password=generate_password_hash(password),
+                activated=True,
+            )
+        else:
+            account = Customers(  # noqa: F405
+                user_id=generate_unique_user_id(),
+                fullname=full_name,
+                email=email,
+                mobile=mobile,
+                password=password,
+                activated=False,
+            )
+        db.session.add(account)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("JSON registration failed")
+        return jsonify({"success": False, "message": "تعذر إنشاء الحساب. يرجى المحاولة لاحقاً."}), 500
+
+    return jsonify({"success": True, "role": role, "message": "تم إنشاء الحساب بنجاح."}), 201
+
+
 @customer.route('/register', methods=['POST'])
 @register_rate_limit
 def reg_page():
@@ -332,6 +406,10 @@ def reg_page():
     Process new customer registration.
     Validates form data, password strength, and ensures the email is unique across the platform.
     """
+    if request.is_json:
+        # React SPA: JSON in, JSON out (HTML form flow below is unchanged).
+        return _register_json()
+
     f_name = request.form.get('fName')  # Ensure this matches your form field's name attribute
     l_name = request.form.get('lName') 
     full_name = f_name + l_name

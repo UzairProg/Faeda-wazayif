@@ -187,6 +187,7 @@ export const API_CONFIG = {
     AI: {
       STATUS: "/api/v1/ai/status",
       RUN: "/api/v1/ai/run",
+      RESUME_ANALYZE: "/api/v1/ai/resume/analyze",
     },
   },
 }

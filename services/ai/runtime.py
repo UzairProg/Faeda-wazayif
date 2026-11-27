@@ -8,6 +8,7 @@ from typing import Optional
 
 from services.ai.claude_client import ClaudeService
 from services.ai.config import load_ai_config
+from services.ai.local_client import OllamaModelService
 from services.ai.orchestrator import AIOrchestrator
 from services.ai.tools import ToolRegistry
 
@@ -34,11 +35,18 @@ def get_tool_registry() -> ToolRegistry:
     return _registry
 
 
+def create_provider():
+    """Pick the model backend from AI_PROVIDER: the self-hosted local model (default) or Claude."""
+    if load_ai_config().provider == "anthropic":
+        return ClaudeService()
+    return OllamaModelService()
+
+
 def get_orchestrator() -> AIOrchestrator:
     global _orchestrator
     if _orchestrator is None:
         orchestrator = AIOrchestrator(
-            claude=ClaudeService(), tools=get_tool_registry(), kill_switch=_admin_switch_on,
+            claude=create_provider(), tools=get_tool_registry(), kill_switch=_admin_switch_on,
         )
         from services.ai.features import register_features
         register_features(orchestrator, get_tool_registry())

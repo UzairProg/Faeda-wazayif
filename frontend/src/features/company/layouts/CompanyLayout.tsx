@@ -26,6 +26,8 @@ import {
   Plus,
   Target,
   CreditCard,
+  Sparkles,
+  BarChart3,
 } from "lucide-react"
 import { LanguageSelector } from "@/components/shared/LanguageSelector"
 import faedaWhiteLogo from "@/assets/logos/faeda_white_logo.png"
@@ -66,6 +68,8 @@ export function CompanyLayout() {
       title: L("التوظيف والاستقطاب", "TALENT", "प्रतिभा"),
       items: [
         { to: ROUTES.COMPANY.CAMPAIGNS, icon: Target, label: L("الحملات الوظيفية", "Talent Campaigns", "भर्ती अभियान"), end: false },
+        { to: ROUTES.COMPANY.RECRUITMENT_ASSISTANT, icon: Sparkles, label: L("مساعد التوظيف", "Recruitment Assistant", "भर्ती सहायक"), end: false },
+        { to: ROUTES.COMPANY.HIRING_INSIGHTS, icon: BarChart3, label: L("رؤى الرواتب والتوظيف", "Salary & Hiring Insights", "वेतन और भर्ती अंतर्दृष्टि"), end: false },
         { to: ROUTES.COMPANY.TALENT, icon: Search, label: L("استكشاف الكفاءات", "Talent Discovery", "प्रतिभा खोज"), end: false },
         { to: ROUTES.COMPANY.TEAMS, icon: Layers, label: L("الفرق المهنية", "Professional Teams", "टीमें"), end: false },
       ],

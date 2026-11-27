@@ -13,12 +13,13 @@ import type {
   AiErrorCode,
   AiHistoryMessage,
   AiLanguage,
+  AiReplyLanguage,
   AiRunResponse,
   AiStatus,
 } from "../types/ai.types"
 
-/** Claude replies can take longer than the 10s default used for normal API calls. */
-const AI_TIMEOUT_MS = 90_000
+/** Local-model replies on a laptop can take well over the 10s default used for normal API calls. */
+const AI_TIMEOUT_MS = 180_000
 
 export class AiApiError extends Error {
   readonly code: AiErrorCode
@@ -84,17 +85,44 @@ class AiService {
     }
   }
 
+  /**
+   * Analyse a resume (PDF or DOCX). The file is sent once, analysed in memory on the server and discarded:
+   * nothing is saved and the candidate's stored CV and profile are never changed. Returns the raw analysis object.
+   */
+  async analyzeResume(
+    file: File,
+    options: { language?: AiLanguage; targetTitle?: string; targetDescription?: string; jobId?: number | null } = {}
+  ): Promise<unknown> {
+    const language = options.language ?? "en"
+    const form = new FormData()
+    form.append("file", file)
+    form.append("language", language)
+    if (options.targetTitle) form.append("target_title", options.targetTitle)
+    if (options.targetDescription) form.append("target_description", options.targetDescription)
+    if (options.jobId) form.append("job_id", String(options.jobId))
+    try {
+      const { data } = await apiClient.post<{ success: boolean; analysis: unknown }>(
+        API_CONFIG.ENDPOINTS.AI.RESUME_ANALYZE,
+        form,
+        { timeout: 60_000, headers: { "Content-Type": "multipart/form-data" } }
+      )
+      return data.analysis
+    } catch (error) {
+      throw toAiApiError(error, language)
+    }
+  }
+
   /** Run a registered backend AI feature. Identity is taken from the session, never from here. */
   async run(
     feature: string,
     message: string,
-    options: { history?: AiHistoryMessage[]; language?: AiLanguage } = {}
+    options: { history?: AiHistoryMessage[]; language?: AiLanguage; replyLanguage?: AiReplyLanguage } = {}
   ): Promise<AiRunResponse> {
     const language = options.language ?? "en"
     try {
       const { data } = await apiClient.post<AiRunResponse & { success: boolean }>(
         API_CONFIG.ENDPOINTS.AI.RUN,
-        { feature, message, history: options.history, language },
+        { feature, message, history: options.history, language, reply_language: options.replyLanguage ?? "auto" },
         { timeout: AI_TIMEOUT_MS }
       )
       return data

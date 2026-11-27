@@ -6,7 +6,8 @@ Shared, provider-agnostic-at-the-edges infrastructure for every AI feature.
 Layers (each file has a single job):
     config.py        - environment-driven settings (model, timeout, token + rate limits)
     errors.py        - typed errors with safe bilingual client messages
-    claude_client.py - the ONLY module that talks to the Anthropic SDK
+    local_client.py  - self-hosted open-weight model via Ollama (default provider)
+    claude_client.py - the ONLY module that talks to the Anthropic SDK (optional fallback)
     privacy.py       - scrubs private fields / PII from anything shown to the model
     tools.py         - tool registry: JSON-schema validation + role access control
     usage.py         - per-user rate limiting + usage logging (no prompt content stored)

@@ -25,6 +25,7 @@ import { postsService } from "@/features/public/services/posts.service"
 import type { NotificationItem } from "@/features/public/types/posts.types"
 import { useTranslation } from "@/i18n"
 import { useAuthStore } from "@/store/auth.store"
+import { isUnauthorizedError } from "@/lib/auth-token"
 import toast from "react-hot-toast"
 
 export function NotificationsPopover() {
@@ -38,6 +39,7 @@ export function NotificationsPopover() {
   const [isLoading, setIsLoading] = useState(false)
 
   const popoverRef = useRef<HTMLDivElement>(null)
+  const stopPollingRef = useRef(false)
 
   // Fetch notifications
   const fetchNotifications = async () => {
@@ -46,8 +48,9 @@ export function NotificationsPopover() {
       const res = await postsService.getNotifications()
       setNotifications(res.notifications || [])
       setUnreadCount(res.unreadCount || 0)
-    } catch {
-      // ignore
+    } catch (err) {
+      // Unauthorized: stop the 30s polling instead of repeating the 401 forever.
+      if (isUnauthorizedError(err)) stopPollingRef.current = true
     } finally {
       setIsLoading(false)
     }
@@ -56,8 +59,15 @@ export function NotificationsPopover() {
   // Periodic polling or initial fetch
   useEffect(() => {
     if (!isAuthenticated) return
+    stopPollingRef.current = false
     fetchNotifications()
-    const interval = setInterval(fetchNotifications, 30000)
+    const interval = setInterval(() => {
+      if (stopPollingRef.current) {
+        clearInterval(interval)
+        return
+      }
+      fetchNotifications()
+    }, 30000)
     return () => clearInterval(interval)
   }, [isAuthenticated])
 

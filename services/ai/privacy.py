@@ -42,3 +42,22 @@ def scrub_output(value: Any) -> Any:
     if isinstance(value, str):
         return redact_text(value)
     return value
+
+
+_MD_BOLD = re.compile(r"(\*\*|__)(.+?)\1", re.DOTALL)
+_MD_ITALIC = re.compile(r"(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])")
+_MD_LINK = re.compile(r"\[([^\]\n]+)\]\(([^)\s]+)\)")
+_URL = re.compile(r"https?://[^\s/)]+(/[^\s)]*)?")
+_MD_HEADING = re.compile(r"^[ \t]*#{1,6}[ \t]+", re.MULTILINE)
+_MD_BULLET = re.compile(r"^([ \t]*)[*\u2022][ \t]+", re.MULTILINE)
+
+
+def to_plain_text(text: str) -> str:
+    """Strip markdown emphasis/headings/backticks: the chat widget renders raw text."""
+    text = _URL.sub(lambda m: m.group(1) or "", text)  # models invent domains; keep only the FAEDA path
+    text = _MD_LINK.sub(r"\1 (\2)", text)
+    text = _MD_BOLD.sub(r"\2", text)
+    text = _MD_ITALIC.sub(r"\1", text)
+    text = _MD_HEADING.sub("", text)
+    text = _MD_BULLET.sub(r"\1- ", text)
+    return text.replace("`", "")

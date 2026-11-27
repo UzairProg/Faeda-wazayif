@@ -1,4 +1,5 @@
 import { API_CONFIG } from "@/config/api"
+import { COOKIE_SESSION_TOKEN, isBearerToken } from "@/lib/auth-token"
 import type { LoginCredentials, RegisterDTO, AuthResponse, ForgotPasswordDTO, ResetPasswordDTO, AuthUser } from "../types/auth.types"
 
 function normalizeAuthRole(role: any): "candidate" | "company" | "university" | "admin" {
@@ -8,6 +9,16 @@ function normalizeAuthRole(role: any): "candidate" | "company" | "university" | 
   if (r.includes("company") || r.includes("employer")) return "company"
   if (r.includes("univ") || r.includes("prof")) return "university"
   return "candidate"
+}
+
+/** The session could not be checked (network/server problem). Not the same as "signed out". */
+export class SessionCheckUnavailableError extends Error {
+  readonly status: number | null
+  constructor(status: number | null = null) {
+    super("Session check unavailable")
+    this.name = "SessionCheckUnavailableError"
+    this.status = status
+  }
 }
 
 class AuthService {
@@ -36,7 +47,7 @@ class AuthService {
         throw new Error(msg)
       }
 
-      const receivedToken = responseData?.token || "cookie-session-active"
+      const receivedToken = responseData?.token || COOKIE_SESSION_TOKEN
 
       // Verify and restore full canonical session
       const restoredUser = await this.checkSession(receivedToken)
@@ -65,39 +76,10 @@ class AuthService {
         message: "تم تسجيل الدخول بنجاح",
       }
     } catch (err: any) {
-      if (err.name === "TypeError" && err.message.includes("fetch")) {
-        // Local offline / demo fallback when Python Flask backend is not running locally
-        const emailLower = credentials.email.trim().toLowerCase()
-        let role: "candidate" | "company" | "university" | "admin" = "candidate"
-        let name = "عزير محمد"
-
-        if (emailLower.includes("admin")) {
-          role = "admin"
-          name = "Super Admin"
-        } else if (emailLower.includes("deepvision") || emailLower.includes("fintech") || emailLower.includes("cloudscale")) {
-          role = "company"
-          name = "شركة معتمدة"
-        } else if (emailLower.includes("ksu") || emailLower.includes("kfupm")) {
-          role = "university"
-          name = "جامعة الملك سعود"
-        } else if (emailLower.includes("sarah")) {
-          role = "candidate"
-          name = "سارة العتيبي"
-        } else {
-          role = "candidate"
-          name = credentials.email.split("@")[0] || "مرشح فائدة"
-        }
-
-        return {
-          user: {
-            id: emailLower,
-            email: credentials.email.trim(),
-            role,
-            name,
-          },
-          token: "offline-demo-session-token",
-          message: "تم تسجيل الدخول بنجاح",
-        }
+      if (err instanceof TypeError) {
+        // Backend unreachable (server down, network or blocked cross-origin request).
+        // Never fabricate a session: report the real problem.
+        throw new Error("تعذر الاتصال بالخادم. يرجى التأكد من تشغيل الخادم والاتصال بالشبكة.")
       }
       throw err
     }
@@ -130,7 +112,7 @@ class AuthService {
           throw new Error(msg)
         }
 
-        const receivedToken = resData?.token || "cookie-session-active"
+        const receivedToken = resData?.token || COOKIE_SESSION_TOKEN
         return {
           user: {
             id: String(resData?.user?.id || data.email),
@@ -145,64 +127,40 @@ class AuthService {
 
       const names = data.name.trim().split(" ")
       const fName = names[0] || data.name
-      const lName = names.slice(1).join(" ") || " "
+      const lName = names.slice(1).join(" ")
       const mobile = "0500000000" // Default mobile fallback required by Flask model
 
       const userrole = data.role === "company" ? "company" : "customers"
 
-      const formData = new URLSearchParams()
-      formData.append("fName", fName)
-      formData.append("lName", lName)
-      formData.append("email", data.email.trim())
-      formData.append("phoneNumber", mobile)
-      formData.append("password", data.password)
-      formData.append("userrole", userrole)
-
+      // JSON request: the backend answers with explicit JSON success/error (and JSON requests
+      // to /register are CSRF-exempt), so a failure can never be mistaken for success.
       const response = await fetch(`${API_CONFIG.BASE_URL}${API_CONFIG.ENDPOINTS.AUTH.REGISTER}`, {
         method: "POST",
         headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          Accept: "text/html,application/xhtml+xml,application/xml,application/json",
+          "Content-Type": "application/json",
+          Accept: "application/json",
         },
-        body: formData.toString(),
+        body: JSON.stringify({
+          fName,
+          lName,
+          email: data.email.trim(),
+          phoneNumber: mobile,
+          password: data.password,
+          userrole,
+        }),
         credentials: "include",
       })
 
-      const responseText = await response.text()
-
-      if (responseText.includes("موجود بالفعل") || responseText.includes("already registered") || responseText.includes("check_customer")) {
-        throw new Error("يوجد حساب مسجل بهذا البريد الإلكتروني بالفعل.")
+      const resData = await response.json().catch(() => null)
+      if (!response.ok || !resData?.success) {
+        throw new Error(resData?.message || "فشل إنشاء الحساب. يرجى التحقق من البيانات المدخلة.")
       }
 
-      if (responseText.includes("رمز خاص") || responseText.includes("8 أحرف")) {
-        throw new Error("يجب أن تتكون كلمة المرور من 8 أحرف على الأقل وتحتوي على رمز خاص (!@#$&*).")
-      }
-
-      const role = userrole === "company" ? "company" : "candidate"
-      return {
-        user: {
-          id: data.email,
-          email: data.email,
-          role,
-          name: data.name,
-        },
-        token: "cookie-session-active",
-        message: "تم إنشاء الحساب بنجاح. يمكنك الآن تسجيل الدخول.",
-      }
+      // The account now exists: sign in for real to obtain a genuine session + signed token.
+      const loggedIn = await this.login({ email: data.email.trim(), password: data.password })
+      return { ...loggedIn, message: resData.message || "تم إنشاء الحساب بنجاح." }
     } catch (err: any) {
       if (err.name === "TypeError" && err.message.includes("fetch")) {
-        if (data.role === "university") {
-          return {
-            user: {
-              id: data.email,
-              email: data.email.trim(),
-              role: "university",
-              name: data.name.trim(),
-            },
-            token: "offline-demo-session-token",
-            message: "تم إنشاء حساب المؤسسة التعليمية بنجاح (تجريبي).",
-          }
-        }
         throw new Error("تعذر الاتصال بالخادم. يرجى التأكد من تشغيل الخادم والاتصال بالشبكة.")
       }
       throw err
@@ -287,91 +245,61 @@ class AuthService {
 
   async checkSession(tokenOverride?: string): Promise<AuthUser | null> {
     try {
-      let activeToken = tokenOverride
-      if (!activeToken) {
-        try {
-          const raw = localStorage.getItem("auth-storage")
-          if (raw) {
-            const parsed = JSON.parse(raw)
-            activeToken = parsed?.state?.token
-            if (activeToken && activeToken.includes("demo") && parsed?.state?.user) {
-              return parsed.state.user
-            }
-          }
-        } catch {
-          // Ignore
-        }
-      } else if (activeToken.includes("demo")) {
-        try {
-          const raw = localStorage.getItem("auth-storage")
-          if (raw) {
-            const parsed = JSON.parse(raw)
-            if (parsed?.state?.user) return parsed.state.user
-          }
-        } catch {
-          // Ignore
-        }
-      }
+      return (await this.restoreSession(tokenOverride))?.user ?? null
+    } catch {
+      return null
+    }
+  }
 
-      const headers: Record<string, string> = {
-        Accept: "application/json",
+  /**
+   * Ask the backend whether there is a genuine session (signed Bearer token or the Flask
+   * session cookie). Demo / offline tokens are never trusted and never sent. When the
+   * backend confirms a session it also returns a fresh signed token, passed back here.
+   */
+  async restoreSession(tokenOverride?: string): Promise<{ user: AuthUser; token?: string } | null> {
+    let activeToken = tokenOverride
+    if (!activeToken) {
+      try {
+        const raw = localStorage.getItem("auth-storage")
+        if (raw) activeToken = JSON.parse(raw)?.state?.token
+      } catch {
+        // Ignore
       }
-      if (activeToken && activeToken !== "cookie-session-active") {
-        headers["Authorization"] = `Bearer ${activeToken}`
-      }
+    }
+    if (!isBearerToken(activeToken)) activeToken = undefined
 
-      // First try the clean REST API endpoint
-      const meResponse = await fetch(`${API_CONFIG.BASE_URL}${API_CONFIG.ENDPOINTS.AUTH.ME}`, {
+    const headers: Record<string, string> = { Accept: "application/json" }
+    if (activeToken) headers["Authorization"] = `Bearer ${activeToken}`
+
+    // /api/v1/auth/me is the single source of truth. A network error or server error
+    // THROWS (session state unknown - callers keep the user signed in); only an explicit
+    // "authenticated: false" answer returns null (confirmed signed out).
+    let meResponse: Response
+    try {
+      meResponse = await fetch(`${API_CONFIG.BASE_URL}${API_CONFIG.ENDPOINTS.AUTH.ME}`, {
         method: "GET",
         headers,
         credentials: "include",
       })
-
-      if (meResponse.ok) {
-        const meData = await meResponse.json()
-        if (meData.authenticated && meData.user) {
-          return {
-            id: String(meData.user.id || meData.user.user_id),
-            email: meData.user.email || "",
-            role: normalizeAuthRole(meData.role || meData.user.role),
-            name: meData.user.name || meData.user.fullname || "",
-          }
-        }
-      }
-
-      // Fallback check via redirects route
-      const response = await fetch(`${API_CONFIG.BASE_URL}${API_CONFIG.ENDPOINTS.AUTH.REDIRECTS}`, {
-        method: "GET",
-        headers: {
-          Accept: "text/html,application/xhtml+xml,application/xml,application/json",
-        },
-        credentials: "include",
-      })
-
-      const htmlText = await response.text()
-
-      if (htmlText.includes("customer_panel") || htmlText.includes("المرشح")) {
-        return {
-          id: "current-customer",
-          email: "customer@faeda.jobs",
-          role: "candidate",
-          name: "مرشح فائدة",
-        }
-      }
-
-      if (htmlText.includes("company_panel") || htmlText.includes("شركة")) {
-        return {
-          id: "current-company",
-          email: "company@faeda.jobs",
-          role: "company",
-          name: "شركة مسجلة",
-        }
-      }
-
-      return null
     } catch {
-      return null
+      throw new SessionCheckUnavailableError()
     }
+    if (!meResponse.ok) throw new SessionCheckUnavailableError(meResponse.status)
+
+    const meData = await meResponse.json().catch(() => null)
+    if (!meData || typeof meData !== "object") throw new SessionCheckUnavailableError(meResponse.status)
+    if (meData.authenticated && meData.user) {
+      return {
+        user: {
+          id: String(meData.user.id || meData.user.user_id),
+          email: meData.user.email || "",
+          role: normalizeAuthRole(meData.role || meData.user.role),
+          name: meData.user.name || meData.user.fullname || "",
+        },
+        token: isBearerToken(meData.token) ? meData.token : undefined,
+      }
+    }
+    return null
   }
 }
 

@@ -29,6 +29,11 @@ import {
   ChevronLeft,
   Rocket,
   GraduationCap,
+  FileSearch,
+  MessagesSquare,
+  Route as RouteIcon,
+  Compass as CompassIcon,
+  Landmark,
 } from "lucide-react"
 import { LanguageSelector } from "@/components/shared/LanguageSelector"
 import faedaWhiteLogo from "@/assets/logos/faeda_white_logo.png"
@@ -75,6 +80,41 @@ export function CandidateLayout() {
       to: ROUTES.CANDIDATE.MARKET_VALUE,
       icon: TrendingUp,
       label: localize("حاسبة القيمة السوقية", "Market Value Calculator", "बाजार मूल्य कैलकुलेटर"),
+      isPrimary: true,
+      end: false,
+    },
+    {
+      to: ROUTES.CANDIDATE.RESUME_ANALYZER,
+      icon: FileSearch,
+      label: localize("محلل السيرة الذاتية", "Resume Analyzer", "रिज़्यूमे विश्लेषक"),
+      isPrimary: true,
+      end: false,
+    },
+    {
+      to: ROUTES.CANDIDATE.INTERVIEW_PREP,
+      icon: MessagesSquare,
+      label: localize("التدريب على المقابلات", "Interview Prep", "इंटरव्यू तैयारी"),
+      isPrimary: true,
+      end: false,
+    },
+    {
+      to: ROUTES.CANDIDATE.SALARY_ESTIMATOR,
+      icon: Landmark,
+      label: localize("مقدّر الراتب", "Salary Estimator", "वेतन अनुमानक"),
+      isPrimary: true,
+      end: false,
+    },
+    {
+      to: ROUTES.CANDIDATE.CAREER_GUIDANCE,
+      icon: CompassIcon,
+      label: localize("الإرشاد المهني", "Career Guidance", "करियर मार्गदर्शन"),
+      isPrimary: true,
+      end: false,
+    },
+    {
+      to: ROUTES.CANDIDATE.SKILL_GAP,
+      icon: RouteIcon,
+      label: localize("تحليل فجوة المهارات", "Skill Gap Analysis", "कौशल अंतर विश्लेषण"),
       isPrimary: true,
       end: false,
     },
